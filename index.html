@@ -12875,10 +12875,18 @@ var AIX = {"mods":[["Foundations: what AI is and is not","Know the vocabulary an
       if (BK.docs[id]) return BK.docs[id];
       var url = BOOKS[key].parts[i][2];
       var p = bkLib().then(function () {
-        return bkLimit(fetch(url).then(function (r) {
-          if (!r.ok) throw new Error("Download failed (" + r.status + ") " + url);
-          return r.arrayBuffer();
-        }), 60000, "Downloading");
+        /* works with the PDFs next to index.html or inside a books/ folder */
+        var tries = [url, url.replace(/^books\//, ""), "books/" + url.replace(/^books\//, "")].filter(function (u, i, a) { return a.indexOf(u) === i; });
+        return bkLimit((function next(i) {
+          return fetch(tries[i]).then(function (r) {
+            var ct = r.headers.get("content-type") || "";
+            if (!r.ok || /text\/html/.test(ct)) {
+              if (i + 1 < tries.length) return next(i + 1);
+              throw new Error("Download failed (" + r.status + ") " + tries.join(" or "));
+            }
+            return r.arrayBuffer();
+          });
+        })(0), 60000, "Downloading");
       }).then(function (buf) {
         return bkOpenData(buf).catch(function (e) {
           if (BK.mainThread) throw e;
