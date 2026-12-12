@@ -12978,7 +12978,7 @@ var AIX = {"mods":[["Foundations: what AI is and is not","Know the vocabulary an
       bkSet("fa-bk-last", BK.key);
       var b = bkBook();
       BK.page = Math.min(b.n, Math.max(1, page || +bkGet("fa-bk-page-" + BK.key, "") || bkDefault(BK.key)));
-      BK.zoom = +bkGet("fa-bk-zoom2-" + BK.key, "1") || 1;
+      BK.zoom = 1;
       bkQ(".bk-sel").value = BK.key;
       bkQ(".bk-of").textContent = "/ " + b.n;
       bkQ(".bk-toc").hidden = true;
@@ -13004,11 +13004,14 @@ var AIX = {"mods":[["Foundations: what AI is and is not","Know the vocabulary an
       BK.gen++;
       BK.w = bkWidth(); BK.h = Math.round((BK.w * b.ph) / b.cw);
       sc.classList.toggle("snap", BK.zoom <= 1.05);
+      BK.gap = BK.zoom <= 1.05 ? Math.max(10, sc.clientHeight - BK.h) : 10;
       sc.innerHTML = ""; BK.pages = [];
       var f = document.createDocumentFragment();
       for (i = 0; i < b.n; i++) {
         var d = document.createElement("div");
         d.className = "bk-p"; d.style.width = BK.w + "px"; d.style.height = BK.h + "px";
+        d.style.marginBottom = BK.gap + "px";
+        if (!i) d.style.marginTop = BK.gap / 2 + "px";
         f.appendChild(d); BK.pages.push(d);
       }
       sc.appendChild(f);
@@ -13017,12 +13020,12 @@ var AIX = {"mods":[["Foundations: what AI is and is not","Know the vocabulary an
     function bkGo(p) {
       BK.page = Math.min(bkBook().n, Math.max(1, p));
       var d = BK.pages[BK.page - 1];
-      if (d) { bkQ(".bk-scroll").scrollTop = d.offsetTop; bkWindow(); }
+      if (d) { bkQ(".bk-scroll").scrollTop = d.offsetTop - (BK.zoom <= 1.05 ? Math.max(0, bkQ(".bk-scroll").clientHeight - BK.h) / 2 : 0); bkWindow(); }
       bkInfo();
     }
     function bkTrack() {
       if (!BK.pages.length || BK.el.hidden) return;
-      var sc = bkQ(".bk-scroll"), p = Math.floor((sc.scrollTop + sc.clientHeight * 0.3) / (BK.h + 10)) + 1;
+      var sc = bkQ(".bk-scroll"), p = Math.floor((sc.scrollTop + sc.clientHeight * 0.3) / (BK.h + BK.gap)) + 1;
       p = Math.min(bkBook().n, Math.max(1, p));
       if (p !== BK.page) { BK.page = p; bkInfo(); }
       bkWindow();
@@ -13033,7 +13036,7 @@ var AIX = {"mods":[["Foundations: what AI is and is not","Know the vocabulary an
     }
     /* only the pages near the screen hold a canvas, so memory stays low */
     function bkWindow() {
-      var n = bkBook().n, tall = Math.ceil(bkQ(".bk-scroll").clientHeight / (BK.h + 10)), from = Math.max(1, BK.page - 1), to = Math.min(n, BK.page + Math.max(1, tall)), i;
+      var n = bkBook().n, tall = Math.ceil(bkQ(".bk-scroll").clientHeight / (BK.h + BK.gap)), from = Math.max(1, BK.page - 1), to = Math.min(n, BK.page + Math.max(1, tall)), i;
       for (i in BK.live) if (+i < from || +i > to) bkDrop(i);
       for (i = from; i <= to; i++) if (!BK.live[i]) bkDraw(i);
     }
