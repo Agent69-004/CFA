@@ -4135,6 +4135,8 @@
   .bk-n{width:52px;height:36px;border-radius:10px;border:1px solid var(--rule2);background:transparent;text-align:center;font:13px var(--mono)}
   .bk-main{position:relative;flex:1;min-height:0}
   .bk-scroll{position:absolute;inset:0;overflow:auto;overscroll-behavior:contain;-webkit-overflow-scrolling:touch;touch-action:pan-x pan-y}
+  .bk-scroll.snap{scroll-snap-type:y proximity}
+  .bk-scroll.snap .bk-p{scroll-snap-align:center}
   .bk-p{position:relative;overflow:hidden;background:#fff;margin:0 auto 10px;box-shadow:0 8px 24px -16px var(--shadow)}
   .bk-p canvas{position:absolute;top:0;display:block}
   .bk.night .bk-p{filter:invert(.92) hue-rotate(180deg)}
@@ -12941,7 +12943,7 @@ var AIX = {"mods":[["Foundations: what AI is and is not","Know the vocabulary an
         else if (k === "next") bkGo(BK.page + 1);
         else if (k === "in" || k === "out") {
           BK.zoom = Math.min(3, Math.max(0.6, BK.zoom * (k === "in" ? 1.2 : 1 / 1.2)));
-          bkSet("fa-bk-zoom-" + BK.key, BK.zoom); bkLayout();
+          bkSet("fa-bk-zoom2-" + BK.key, BK.zoom); bkLayout();
         } else if (k === "night") {
           var on = el.classList.toggle("night");
           a.setAttribute("aria-pressed", String(on)); bkSet("fa-book1-night", on ? "1" : "0");
@@ -12975,7 +12977,7 @@ var AIX = {"mods":[["Foundations: what AI is and is not","Know the vocabulary an
       bkSet("fa-bk-last", BK.key);
       var b = bkBook();
       BK.page = Math.min(b.n, Math.max(1, page || +bkGet("fa-bk-page-" + BK.key, "") || bkDefault(BK.key)));
-      BK.zoom = +bkGet("fa-bk-zoom-" + BK.key, "1") || 1;
+      BK.zoom = +bkGet("fa-bk-zoom2-" + BK.key, "1") || 1;
       bkQ(".bk-sel").value = BK.key;
       bkQ(".bk-of").textContent = "/ " + b.n;
       bkQ(".bk-toc").hidden = true;
@@ -12987,12 +12989,18 @@ var AIX = {"mods":[["Foundations: what AI is and is not","Know the vocabulary an
       bkLayout();
       setTimeout(function () { bkQ(".bk-scroll").focus({ preventScroll: true }); }, 30);
     }
-    function bkWidth() { return Math.round(Math.min(bkQ(".bk-scroll").clientWidth, BK.key === "q" ? 1100 : 820) * BK.zoom); }
+    /* zoom 1 = one whole page fits the screen, in both width and height */
+    function bkWidth() {
+      var sc = bkQ(".bk-scroll"), b = bkBook();
+      var fit = Math.min(sc.clientWidth - 8, ((sc.clientHeight - 12) * b.cw) / b.ph);
+      return Math.max(120, Math.round(fit * BK.zoom));
+    }
     function bkLayout() {
       var sc = bkQ(".bk-scroll"), b = bkBook(), keep = BK.page, i;
       for (i in BK.live) bkDrop(i);
       BK.gen++;
       BK.w = bkWidth(); BK.h = Math.round((BK.w * b.ph) / b.cw);
+      sc.classList.toggle("snap", BK.zoom <= 1.05);
       sc.innerHTML = ""; BK.pages = [];
       var f = document.createDocumentFragment();
       for (i = 0; i < b.n; i++) {
