@@ -1,6 +1,7 @@
 <!DOCTYPE html><!--FA-WRAP-A-->
 <html lang="en">
 <head>
+<meta http-equiv="Cache-Control" content="no-cache">
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
 <meta name="theme-color" content="#f5f6fb" id="themeColor" />
@@ -12992,7 +12993,9 @@ var AIX = {"mods":[["Foundations: what AI is and is not","Know the vocabulary an
     /* zoom 1 = one whole page fits the screen, in both width and height */
     function bkWidth() {
       var sc = bkQ(".bk-scroll"), b = bkBook();
-      var fit = Math.min(sc.clientWidth - 8, ((sc.clientHeight - 12) * b.cw) / b.ph);
+      var vv = window.visualViewport, top = sc.getBoundingClientRect().top;
+      var h = Math.min(sc.clientHeight, (vv ? vv.height : window.innerHeight) - top);
+      var fit = Math.min(sc.clientWidth - 8, ((h - 16) * b.cw) / b.ph);
       return Math.max(120, Math.round(fit * BK.zoom));
     }
     function bkLayout() {
