@@ -500,7 +500,8 @@
       if (m.dead || typeof m[name] !== "function") continue;
       try {
         var r = m[name].apply(m, args);
-        if (r !== undefined && out === undefined) out = r;
+        // the first answer counts, except that any module saying true (keep animating, handled) wins
+        if (r !== undefined && (out === undefined || r === true)) out = r;
       } catch (e) {
         console.error("[tower " + (m.name || k) + "." + name + "]", e);
         m.dead = true;
@@ -3666,6 +3667,7 @@
     var now = t / 1000;
     var idle = performance.now() - lastInteract > 9000 && needs <= 0;
     var minDt = idle ? 1 / 24 : phone ? 1 / 30 : 0;
+    if (ctx) ctx.frameCap = minDt; // the quality governor ignores frames slowed on purpose
     if (now - lastT < minDt * 0.92) return;
     var dt = Math.min(0.25, lastT ? now - lastT : 0.016);
     lastT = now;

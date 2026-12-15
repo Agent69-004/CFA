@@ -257,6 +257,17 @@
     wheels(p, [L / 2 - 2.5, -L / 2 + 3.2], W, 0.5);
     return p;
   }
+  // far vehicles: a handful of boxes in the same colours (white takes the paint colour)
+  function lowParts(t) {
+    var L = t.L, W = t.W, p = [];
+    if (t.id === "bus") return [B(L, 2.75, W, 0, 1.7, 0, PAINT), B(L + 0.02, 0.55, W + 0.02, 0, 0.62, 0, "#13706d"), B(L - 1.6, 1.05, W + 0.03, -0.5, 2.15, 0, GLS), B(L * 0.8, 0.5, W + 0.04, 0, 0.3, 0, BLK)];
+    if (t.id === "van") return [B(L, 0.7, W, 0, 0.67, 0, PAINT), B(L * 0.62, 1.3, W, -L * 0.19, 1.65, 0, PAINT), B(L * 0.24, 1.1, W - 0.1, L * 0.24, 1.55, 0, GLS), B(L * 0.8, 0.5, W + 0.04, 0, 0.3, 0, BLK)];
+    var hb = t.hb, hr = t.hr, f1 = L * t.g[1], r1 = L * t.g[2];
+    p.push(B(L, hb - 0.3, W, 0, (hb + 0.3) / 2, 0, PAINT), B(f1 - r1 + 0.3, hr - hb, W - 0.16, (f1 + r1) / 2, (hr + hb) / 2, 0, GLS));
+    p.push(B(f1 - r1, 0.07, W - 0.12, (f1 + r1) / 2, hr + 0.03, 0, PAINT), B(L * 0.82, 0.55, W + 0.04, 0, 0.3, 0, BLK));
+    if (t.cab) p.push(B(0.9, 0.3, 0.3, (f1 + r1) / 2, hr + 0.22, 0, "#f6f3e8"));
+    return p;
+  }
   var CTYPES = [
     { id: "sedan", L: 4.65, W: 1.84, hb: 0.95, hr: 1.42, g: [0.17, -0.02, -0.27, -0.42], wb: 2.75, w: 9 },
     { id: "hatch", L: 4.05, W: 1.78, hb: 0.92, hr: 1.45, g: [0.2, 0.0, -0.4, -0.47], wb: 2.5, w: 5 },
@@ -376,9 +387,18 @@
       im.instanceMatrix.setUsage(T.DynamicDrawUsage);
       var wm = null;
       if (id === "tram") { wm = new T.InstancedMesh(K.merge(tramWindows()), winM, list.length); wm.frustumCulled = false; wm.instanceMatrix.setUsage(T.DynamicDrawUsage); scene.add(wm); }
-      list.forEach(function (v, i) { v.im = im; v.wm = wm; v.idx = i; im.setColorAt(i, lin(v.col)); });
+      var lo = null;
+      if (id !== "tram") {
+        lo = new T.InstancedMesh(K.merge(lowParts(t)), pm, list.length);
+        lo.frustumCulled = false; lo.castShadow = false; lo.receiveShadow = true; lo.instanceMatrix.setUsage(T.DynamicDrawUsage);
+        scene.add(lo);
+      }
+      var grp = { im: im, wm: wm, lo: lo, list: list, n: 0, nl: 0 };
+      list.forEach(function (v, i) { v.g = grp; v.cl = lin(v.col); im.setColorAt(i, v.cl); if (lo) lo.setColorAt(i, v.cl); });
+      [im, lo].forEach(function (o) { if (o) { o.instanceColor.setUsage(T.DynamicDrawUsage); o.count = 0; } });
+      if (wm) wm.count = 0;
       scene.add(im);
-      vMeshes.push({ im: im, wm: wm, list: list });
+      vMeshes.push(grp);
     });
     // glow sprites, light pools and contact shadows
     vSpr = new Sprites(veh.length * 4 + 64);
@@ -410,17 +430,10 @@
     lanes.forEach(function (L) { L.cars = []; L.inc = 0; });
     arcs = [];
     vActive = [];
-    vMeshes.forEach(function (g) {
-      var n = 0;
-      g.list.forEach(function (v) {
-        // trams always run; everything else follows the tier
-        v.on = v.tram ? (f > 0.5 || v.rank < 0.5) : v.rank < f;
-        if (v.on) n = v.idx + 1;
-      });
-      g.im.count = n; if (g.wm) g.wm.count = n;
-    });
     veh.forEach(function (v) {
-      if (!v.on) { if (v.idx < v.im.count) { v.im.setMatrixAt(v.idx, _m.makeScale(0, 0, 0)); if (v.wm) v.wm.setMatrixAt(v.idx, _m); } return; }
+      // trams always run; everything else follows the tier
+      v.on = v.tram ? (f > 0.5 || v.rank < 0.5) : v.rank < f;
+      if (!v.on) return;
       if (v.arc) { v.p = v.arc.turn.endP; v.lane = v.arc.turn.lane; v.arc = null; }
       v.lane.cars.push(v); vActive.push(v); enterLane(v, v.lane, v.p);
     });
@@ -523,7 +536,8 @@
   var VL = { sedan: 0.72, hatch: 0.7, suv: 0.84, cab: 0.72, van: 0.8, bus: 0.86, tram: 1.05 };
   function drawVehicles(night, day) {
     vSpr.begin();
-    var np = 0, nb = 0, poolsOn = night > 0.04;
+    var np = 0, nb = 0, poolsOn = night > 0.04, Ld = lodNow(), near2 = Ld[0] * Ld[0], far2 = Ld[2] * Ld[2];
+    vMeshes.forEach(function (g) { g.n = 0; g.nl = 0; });
     for (var i = 0; i < vActive.length; i++) {
       var v = vActive[i], x, z, y = 0.06, yaw, pitch = 0;
       if (v.arc) {
@@ -536,8 +550,13 @@
         var L = v.lane, xz = laneXZ(L, v.p); x = xz[0]; z = xz[1]; yaw = laneYaw(L);
         if (L.bridge) { y = deckY(z); pitch = Math.atan((deckY(z + 0.5) - deckY(z - 0.5)) * L.dir); }
       }
+      var dx = x - camP.x, dy = y - camP.y, dz = z - camP.z, d2 = dx * dx + dy * dy + dz * dz;
+      if (d2 > far2 || !seen(x, y + 1, z, v.half + 8)) continue;
       _e.set(0, yaw, pitch); _q.setFromEuler(_e); _p.set(x, y, z);
-      _m.compose(_p, _q, _s); v.im.setMatrixAt(v.idx, _m); if (v.wm) v.wm.setMatrixAt(v.idx, _m);
+      _m.compose(_p, _q, _s);
+      var g = v.g;
+      if (g.lo && d2 > near2) { g.lo.setMatrixAt(g.nl, _m); g.lo.setColorAt(g.nl, v.cl); g.nl++; }
+      else { g.im.setMatrixAt(g.n, _m); g.im.setColorAt(g.n, v.cl); if (g.wm) g.wm.setMatrixAt(g.n, _m); g.n++; }
       var fx = Math.cos(yaw), fz = -Math.sin(yaw), rx = Math.sin(yaw), rz = Math.cos(yaw);
       var hl = VL[v.t.id] || 0.72, hw = v.W / 2 - 0.32, fy = y + hl + Math.sin(pitch) * v.half, by = y + hl + 0.05 - Math.sin(pitch) * v.half;
       var hk = 0.22 + 3.4 * night, tk = 0.28 + 1.4 * night + 3.2 * v.brake;
@@ -545,13 +564,17 @@
         vSpr.put(x + fx * (v.half + 0.08) + rx * hw * sd, fy, z + fz * (v.half + 0.08) + rz * hw * sd, hk, hk * 0.92, hk * 0.78, fx, 0, fz, 0.55);
         vSpr.put(x - fx * (v.half + 0.08) + rx * (hw + 0.02) * sd, by, z - fz * (v.half + 0.08) + rz * (hw + 0.02) * sd, tk, tk * 0.05, tk * 0.03, -fx, 0, -fz, 0.42);
       }
-      if (poolsOn) { _p.set(x + fx * (v.half + 6.5), y + 0.05, z + fz * (v.half + 6.5)); _m.compose(_p, _q, _p2.set(12, 1, 6.5)); pools.setMatrixAt(np++, _m); }
-      _p.set(x, y + 0.035, z); _m.compose(_p, _q, _p2.set(v.half * 2.25, 1, v.W * 1.4)); blobs.setMatrixAt(nb++, _m);
+      if (poolsOn && d2 < 160000) { _p.set(x + fx * (v.half + 6.5), y + 0.05, z + fz * (v.half + 6.5)); _m.compose(_p, _q, _p2.set(12, 1, 6.5)); pools.setMatrixAt(np++, _m); }
+      if (d2 < 62500) { _p.set(x, y + 0.035, z); _m.compose(_p, _q, _p2.set(v.half * 2.25, 1, v.W * 1.4)); blobs.setMatrixAt(nb++, _m); }
     }
     pools.count = np; pools.visible = poolsOn;
     pools.material.color.setRGB(1, 0.86, 0.66).multiplyScalar(night * (ctx.tier && ctx.tier.post ? 0.5 : 0.32) * (1 + U.wet.value * 0.8));
     if (np) pools.instanceMatrix.needsUpdate = true;
-    vMeshes.forEach(function (g) { g.im.instanceMatrix.needsUpdate = true; if (g.wm) g.wm.instanceMatrix.needsUpdate = true; });
+    vMeshes.forEach(function (g) {
+      g.im.count = g.n; if (g.wm) g.wm.count = g.n; if (g.lo) g.lo.count = g.nl;
+      if (g.n) { g.im.instanceMatrix.needsUpdate = true; g.im.instanceColor.needsUpdate = true; if (g.wm) g.wm.instanceMatrix.needsUpdate = true; }
+      if (g.nl) { g.lo.instanceMatrix.needsUpdate = true; g.lo.instanceColor.needsUpdate = true; }
+    });
     return nb;
   }
   var _p2 = new T.Vector3();
@@ -682,25 +705,55 @@
   var HAIRS = ["#1c1610", "#2e2118", "#4a3322", "#6b4a2b", "#a8834f", "#d9c08a", "#8d8d8d", "#121212"];
   var TOPS = ["#20242c", "#2b3a55", "#3c3f45", "#f2efe8", "#7f1d24", "#c7a46a", "#4a6b8a", "#6d7a5a", "#e7d9c4", "#1d4d4a", "#b85c38", "#5b4a7a", "#d4d7db"];
   var LOWS = ["#1d2128", "#2a2f38", "#3b3f46", "#273a5c", "#5a4a3a", "#7a6a56", "#15171b", "#4e5866"];
-  function crowd(kind, n, geoParts) {
-    var parts = geoParts || personParts(kind);
+  // Instanced people packed each frame: only the visible ones are written, near ones to the detailed mesh and
+  // far ones to a few boxes. Each person carries its own colours and walk phase (see paint()).
+  function crowdPart(parts, n) {
     var g = mergeX(parts, { name: "aLimb", key: "limb", size: 3, def: [0, 0, 0] });
     var aw = new Float32Array(n * 4), al = new Float32Array(n * 3), as = new Float32Array(n * 3), ah = new Float32Array(n * 3);
-    for (var i = 0; i < n; i++) {
-      var c1 = lin(pick(LOWS)), c2 = lin(pick(SKINS)), c3 = lin(pick(HAIRS));
-      al.set([c1.r, c1.g, c1.b], i * 3); as.set([c2.r, c2.g, c2.b], i * 3); ah.set([c3.r, c3.g, c3.b], i * 3);
-      aw.set([rr() * 6.28, 0, 7, 1], i * 4);
-    }
-    var walk = new T.InstancedBufferAttribute(aw, 4); walk.setUsage(T.DynamicDrawUsage);
-    g.setAttribute("aWalk", walk); g.setAttribute("aLow", new T.InstancedBufferAttribute(al, 3));
-    g.setAttribute("aSkin", new T.InstancedBufferAttribute(as, 3)); g.setAttribute("aHair", new T.InstancedBufferAttribute(ah, 3));
+    var A = [new T.InstancedBufferAttribute(aw, 4), new T.InstancedBufferAttribute(al, 3), new T.InstancedBufferAttribute(as, 3), new T.InstancedBufferAttribute(ah, 3)];
+    A.forEach(function (a) { a.setUsage(T.DynamicDrawUsage); });
+    g.setAttribute("aWalk", A[0]); g.setAttribute("aLow", A[1]); g.setAttribute("aSkin", A[2]); g.setAttribute("aHair", A[3]);
     var im = new T.InstancedMesh(g, PM, n);
-    for (var j = 0; j < n; j++) im.setColorAt(j, lin(pick(TOPS)));
-    im.frustumCulled = false; im.castShadow = false; im.receiveShadow = true;
+    for (var j = 0; j < n; j++) im.setColorAt(j, _c.setRGB(1, 1, 1));
+    im.instanceColor.setUsage(T.DynamicDrawUsage);
+    im.frustumCulled = false; im.castShadow = false; im.receiveShadow = true; im.count = 0;
     im.instanceMatrix.setUsage(T.DynamicDrawUsage);
     scene.add(im);
-    return { im: im, walk: walk, aw: aw };
+    return { im: im, aw: aw, al: al, as: as, ah: ah, A: A, n: 0, tri: (g.index ? g.index.count : g.attributes.position.count) / 3 };
   }
+  function Crowd(parts, n, loParts) { this.hi = crowdPart(parts, n); this.lo = loParts ? crowdPart(loParts, n) : null; }
+  Crowd.prototype.begin = function () { this.hi.n = 0; if (this.lo) this.lo.n = 0; };
+  Crowd.prototype.put = function (q, far, m) {
+    var S = far && this.lo ? this.lo : this.hi, i = S.n++;
+    S.im.setMatrixAt(i, m); S.im.setColorAt(i, q.cT);
+    S.aw[i * 4] = q.ph; S.aw[i * 4 + 1] = q.amp; S.aw[i * 4 + 2] = q.fr; S.aw[i * 4 + 3] = q.bob;
+    S.al[i * 3] = q.cL.r; S.al[i * 3 + 1] = q.cL.g; S.al[i * 3 + 2] = q.cL.b;
+    S.as[i * 3] = q.cS.r; S.as[i * 3 + 1] = q.cS.g; S.as[i * 3 + 2] = q.cS.b;
+    S.ah[i * 3] = q.cH.r; S.ah[i * 3 + 1] = q.cH.g; S.ah[i * 3 + 2] = q.cH.b;
+  };
+  Crowd.prototype.end = function () {
+    [this.hi, this.lo].forEach(function (S) {
+      if (!S) return;
+      S.im.count = S.n;
+      if (S.n) { S.im.instanceMatrix.needsUpdate = true; S.im.instanceColor.needsUpdate = true; S.A.forEach(function (a) { a.needsUpdate = true; }); }
+    });
+  };
+  Crowd.prototype.meshes = function () { return this.lo ? [this.hi.im, this.lo.im] : [this.hi.im]; };
+  function paint(q, bob) {
+    q.cT = lin(pick(TOPS)); q.cL = lin(pick(LOWS)); q.cS = lin(pick(SKINS)); q.cH = lin(pick(HAIRS));
+    q.ph = rr() * 6.28; q.bob = bob; if (q.amp == null) q.amp = 0; if (!q.fr) q.fr = 7;
+  }
+  // far walkers: a few boxes in the same marker colours, no limbs
+  function personLo(kind) {
+    var p = [B(0.3, 0.84, 0.2, 0, 0.42, 0, kind === 1 ? SKINC : LOWC), B(0.36, 0.62, 0.24, 0, 1.15, 0, TOPC), B(0.2, 0.24, 0.2, 0, 1.6, 0, SKINC), B(0.22, 0.08, 0.22, 0, 1.75, 0, HAIRC)];
+    if (kind === 1) p.push(B(0.38, 0.42, 0.28, 0, 0.8, 0, LOWC));
+    return p;
+  }
+  // view frustum and LOD distances, refreshed once a frame
+  var FR = new T.Frustum(), _pm = new T.Matrix4(), _vm = new T.Matrix4(), _sph = new T.Sphere(), camP = new T.Vector3();
+  var LOD = { low: [90, 70, 600], med: [130, 95, 800], high: [170, 125, 950] };
+  function lodNow() { return LOD[ctx.tierKey] || LOD.low; }
+  function seen(x, y, z, r) { _sph.center.set(x, y, z); _sph.radius = r; return FR.intersectsSphere(_sph); }
   var PM = null;
 
   /* ---------------- cyclists on the avenues ---------------- */
@@ -720,9 +773,8 @@
     });
     bikes.sort(function (a, b) { return a.rank - b.rank; });
     if (!bikes.length) return;
-    riders = crowd(2, bikes.length, riderParts());
-    bikes.forEach(function (b, i) { b.idx = i; riders.aw.set([rr() * 6.28, 1, 8.5, 0], i * 4); });
-    riders.walk.needsUpdate = true;
+    riders = new Crowd(riderParts(), bikes.length, null);
+    bikes.forEach(function (b) { b.fr = 8.5; b.amp = 1; paint(b, 0); });
   }
   var bActive = [];
   function applyBikeTier() {
@@ -730,7 +782,6 @@
     bikeLanes.forEach(function (L) { L.list = []; });
     bActive = bikes.filter(function (b) { return b.rank < f; });
     bActive.forEach(function (b) { b.L.list.push(b); b.ji = 0; });
-    if (riders) riders.im.count = bActive.length;
   }
   function simBikes(dt) {
     bikeLanes.forEach(function (L) {
@@ -757,16 +808,18 @@
   }
   function drawBikes(nb) {
     if (!riders) return nb;
-    var walk = riders.aw, dirty = false;
+    var far = lodNow()[1] * 1.6;
+    riders.begin();
     for (var i = 0; i < bActive.length; i++) {
       var b = bActive[i], L = b.L, x = L.a + b.p * L.dir, yaw = L.dir > 0 ? 0 : PI;
-      _e.set(0, yaw, 0); _q.setFromEuler(_e); _p.set(x, 0.07, L.c); _m.compose(_p, _q, _s); riders.im.setMatrixAt(i, _m);
-      var amp = b.v > 0.3 ? 1 : 0;
-      if (walk[i * 4 + 1] !== amp) { walk[i * 4 + 1] = amp; dirty = true; }
+      var dx = x - camP.x, dz = L.c - camP.z;
+      if (dx * dx + dz * dz > far * far || !seen(x, 1, L.c, 1.6)) continue;
+      _e.set(0, yaw, 0); _q.setFromEuler(_e); _p.set(x, 0.07, L.c); _m.compose(_p, _q, _s);
+      b.amp = b.v > 0.3 ? 1 : 0;
+      riders.put(b, false, _m);
       _p.set(x, 0.1, L.c); _m.compose(_p, _q, _p2.set(1.9, 1, 0.7)); blobs.setMatrixAt(nb++, _m);
     }
-    riders.im.instanceMatrix.needsUpdate = true;
-    if (dirty) riders.walk.needsUpdate = true;
+    riders.end();
     return nb;
   }
 
@@ -843,11 +896,8 @@
     var byKind = [[], []];
     list.forEach(function (q) { q.kind = rr() < 0.36 ? 1 : 0; byKind[q.kind].push(q); });
     byKind.forEach(function (L2, kind) {
-      L2.sort(function (a, b) { return a.rank - b.rank; });
-      var cr = crowd(kind, L2.length);
-      L2.forEach(function (q, i) { q.cr = cr; q.idx = i; q.freq = 6.28 * q.v / 1.45; cr.aw.set([rr() * 6.28, q.state === "walk" ? 1 : 0, q.freq || 4, 1], i * 4); });
-      cr.walk.needsUpdate = true;
-      cr.list = L2;
+      var cr = new Crowd(personParts(kind), Math.max(1, L2.length), personLo(kind));
+      L2.forEach(function (q) { q.cr = cr; q.fr = q.v ? 6.28 * q.v / 1.45 : 4; q.amp = q.state === "walk" ? 1 : 0; paint(q, 1); });
       pedCrowds.push(cr);
     });
     peds = list;
@@ -855,14 +905,9 @@
   var pActive = [];
   function applyPedTier() {
     var f = TIER_FRAC[ctx.tierKey] || 0.4;
-    pActive = [];
-    pedCrowds.forEach(function (cr) {
-      var n = 0;
-      cr.list.forEach(function (q) { q.on = q.mode !== "block" || q.rank < f; if (q.on) { n = q.idx + 1; pActive.push(q); } });
-      cr.im.count = n;
-    });
+    pActive = peds.filter(function (q) { return q.mode !== "block" || q.rank < f; });
   }
-  function setAmp(q, a) { var i = q.idx * 4 + 1; if (q.cr.aw[i] !== a) { q.cr.aw[i] = a; q.cr.dirty = true; } }
+  function setAmp(q, a) { q.amp = a; }
   function stepPed(q, dt) {
     if (q.mode === "idle") return;
     if (q.mode === "stroll") {
@@ -900,21 +945,21 @@
   }
   function inside(b, x, z) { return x > b.x0 && x < b.x1 && z > b.z0 && z < b.z1; }
   function drawPeds(nb) {
-    pedCrowds.forEach(function (cr) { cr.used = false; });
+    var Ld = lodNow(), near2 = Ld[1] * Ld[1], far2 = Math.min(Ld[2], 460) * Math.min(Ld[2], 460);
+    pedCrowds.forEach(function (c) { c.begin(); });
     for (var i = 0; i < pActive.length; i++) {
       var q = pActive[i], x, z, yaw, y = G;
       if (q.mode === "stroll") { x = q.cx + Math.cos(q.th) * q.r; z = q.cz + Math.sin(q.th) * q.r; var hx = -Math.sin(q.th) * q.w, hz = Math.cos(q.th) * q.w; yaw = Math.atan2(-hz, hx); }
       else if (q.mode === "idle") { x = q.x; z = q.z; yaw = q.yaw; }
       else if (q.mode === "prom") { x = q.x; z = q.z; yaw = q.hx > 0 ? 0 : PI; }
       else { x = q.x; z = q.z; yaw = Math.atan2(-q.hz, q.hx); if (q.crossing && !inside(q.b, x, z) && !inside(q.nb, x, z)) y = 0.06; }
+      var dx = x - camP.x, dy = y - camP.y, dz = z - camP.z, d2 = dx * dx + dy * dy + dz * dz;
+      if (d2 > far2 || !seen(x, y + 0.9, z, 1.2)) continue;
       _e.set(0, yaw, 0); _q.setFromEuler(_e); _p.set(x, y, z); _m.compose(_p, _q, _s);
-      q.cr.im.setMatrixAt(q.idx, _m); q.cr.used = true;
-      _p.y = y + 0.02; _m.compose(_p, _q, _p2.set(0.75, 1, 0.75)); blobs.setMatrixAt(nb++, _m);
+      q.cr.put(q, d2 > near2, _m);
+      if (d2 < 22500) { _p.y = y + 0.02; _m.compose(_p, _q, _p2.set(0.75, 1, 0.75)); blobs.setMatrixAt(nb++, _m); }
     }
-    pedCrowds.forEach(function (cr) {
-      if (cr.used) cr.im.instanceMatrix.needsUpdate = true;
-      if (cr.dirty) { cr.walk.needsUpdate = true; cr.dirty = false; }
-    });
+    pedCrowds.forEach(function (c) { c.end(); });
     return nb;
   }
 
@@ -1198,7 +1243,7 @@
   function updateHeli(dt, night) {
     var h = heli; if (!h) return;
     var target = 0;
-    if (h.state === "idle") { h.t -= dt; if (h.t <= 0) { h.state = "spool"; h.t = 6; } }
+    if (h.state === "idle") { h.t -= dt; if (h.t <= 0 && !ctx.reduced) { h.state = "spool"; h.t = 6; } }
     else if (h.state === "spool") { target = 1; h.t -= dt; if (h.t <= 0) { h.state = "fly"; h.s = 0; h.v = 0.8; } }
     else {
       target = 1;
@@ -1526,7 +1571,7 @@
     // the reflection passes skip the small movers: people, riders, contact shadows, birds and steam
     var hide0 = ctx.hideRooms;
     ctx.hideRooms = function () {
-      var r0 = hide0(), list = pedCrowds.map(function (c) { return c.im; }).concat(riders ? [riders.im] : [], [blobs, birdIM, steam && steam.pts]).filter(Boolean), vis = list.map(function (o) { return o.visible; });
+      var r0 = hide0(), list = [].concat.apply([], pedCrowds.map(function (c) { return c.meshes(); })).concat(riders ? riders.meshes() : [], [blobs, birdIM, steam && steam.pts]).filter(Boolean), vis = list.map(function (o) { return o.visible; });
       list.forEach(function (o) { o.visible = false; });
       return function () { list.forEach(function (o, i) { o.visible = vis[i]; }); r0(); };
     };
@@ -1534,10 +1579,11 @@
     ctx.api.heliTo = heliTo;
     // triangles drawn per instanced group, for the performance tests
     ctx.api.lifeTris = function () {
-      var o = {}, tri = function (g) { return (g.index ? g.index.count : g.attributes.position.count) / 3; };
-      vMeshes.forEach(function (v) { o[v.list[0].t.id] = [tri(v.im.geometry), v.im.count]; });
-      pedCrowds.forEach(function (c, i) { o["ped" + i] = [tri(c.im.geometry), c.im.count]; });
-      if (riders) o.riders = [tri(riders.im.geometry), riders.im.count];
+      var o = { total: 0 }, tri = function (g) { return (g.index ? g.index.count : g.attributes.position.count) / 3; };
+      function add(k, m) { if (!m || !m.count) return; o[k] = [tri(m.geometry), m.count]; o.total += tri(m.geometry) * m.count; }
+      vMeshes.forEach(function (v) { var k = v.list[0].t.id; add(k, v.im); add(k + "Lo", v.lo); add(k + "Win", v.wm); });
+      pedCrowds.forEach(function (c, i) { add("ped" + i, c.hi.im); add("ped" + i + "Lo", c.lo.im); });
+      if (riders) add("riders", riders.hi.im);
       return o;
     };
     ctx.api.life = function () {
@@ -1562,6 +1608,8 @@
     if (n === 4) acc = 0;
     simTrains(dt);
     for (var i = 0; i < pActive.length; i++) stepPed(pActive[i], dt);
+    var cm = ctx.camera; cm.updateMatrixWorld(); camP.setFromMatrixPosition(cm.matrixWorld);
+    _vm.copy(cm.matrixWorld).invert(); _pm.multiplyMatrices(cm.projectionMatrix, _vm); FR.setFromProjectionMatrix(_pm);
     var nb = drawVehicles(night, day);
     drawTrainLights(night);
     vSpr.end();

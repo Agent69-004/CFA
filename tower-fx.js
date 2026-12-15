@@ -38,6 +38,9 @@
   var tierKey = "low", tier = TIERS.low, autoTier = "low";
   function chooseTier() {
     autoTier = detect(renderer);
+    // a tier the frame-rate governor stepped down to on this device caps the automatic choice
+    var RANK = { low: 0, med: 1, high: 2 };
+    if (ctx.pref.qa && RANK[ctx.pref.qa] < RANK[autoTier]) autoTier = ctx.pref.qa;
     var want = ctx.pref.q && TIERS[ctx.pref.q] ? ctx.pref.q : autoTier;
     if (TIERS[want].post && !floatOK(renderer)) want = "low";
     return want;
@@ -367,7 +370,7 @@
     tierKey = key; tier = TIERS[key];
     ctx.tier = tier; ctx.tierKey = key;
     var dpr = window.devicePixelRatio || 1;
-    renderer.setPixelRatio(Math.min(dpr, ctx.phone && tier.prPhone ? tier.prPhone : tier.pr));
+    renderer.setPixelRatio(Math.min(dpr, ctx.phone && tier.prPhone ? tier.prPhone : tier.pr, !ctx.pref.q && ctx.pref.qpr ? ctx.pref.qpr : 9));
     renderer.toneMapping = tier.post ? T.NoToneMapping : T.ACESFilmicToneMapping;
     ctx.shadowSize = ctx.phone ? 1024 : tier.shadow;
     if (!first) {
@@ -394,8 +397,11 @@
     ctx.canvas.insertAdjacentElement("afterend", vigEl);
     applyTier(chooseTier(), true);
     ctx.api.quality = function (k) {
-      if (k === undefined) return { key: tierKey, auto: autoTier, pref: ctx.pref.q || "auto", tiers: Object.keys(TIERS) };
-      ctx.pref.q = k === "auto" ? undefined : k; ctx.savePref();
+      if (k === undefined) return { key: tierKey, auto: autoTier, pref: ctx.pref.q || "auto", tiers: Object.keys(TIERS), stepped: ctx.pref.qa || (ctx.pref.qpr ? "pr" : null), governed: ctx.governed || null };
+      ctx.pref.q = k === "auto" ? undefined : k;
+      // choosing Auto again forgets what the governor learned, so the device gets a fresh try
+      if (k === "auto") { delete ctx.pref.qa; delete ctx.pref.qpr; gov.bad = 0; gov.wait = 4; }
+      ctx.savePref();
       applyTier(chooseTier(), false);
       return tierKey;
     };
@@ -403,7 +409,34 @@
     ctx.api.showAO = function (on) { mComp.uniforms.showAO.value = on ? 1 : 0; };
   };
   M.resize = function () { makeTargets(); };
+  /* ---------------- frame-rate governor ----------------
+     Only while the tier is on Auto: if full-rate frames stay under 40 fps (24 on a phone, which is capped at 30)
+     for two 3-second windows in a row, step down a tier, and on Low drop the pixel ratio to 1. The step is
+     remembered in the prefs (qa, qpr) so the next visit starts there. */
+  var gov = { n: 0, sum: 0, bad: 0, wait: 5, last: 0 };
+  function governor() {
+    // real time between rendered frames (the loop's dt is clamped, which would hide a very slow device)
+    var t = performance.now() / 1000, dt = gov.last ? t - gov.last : 0, cap = ctx.frameCap || 0;
+    gov.last = t;
+    if (ctx.pref.q || cap > 1 / 26 || document.hidden || !dt || dt > 1.5) { gov.n = 0; gov.sum = 0; return; }
+    if (gov.wait > 0) { gov.wait -= dt; return; }
+    gov.sum += dt; gov.n++;
+    if (gov.sum < 3) return;
+    var fps = gov.n / gov.sum, floor = cap > 0 ? 0.8 / cap : 40;
+    gov.n = 0; gov.sum = 0;
+    gov.bad = fps < floor ? gov.bad + 1 : 0;
+    if (gov.bad < 2) return;
+    gov.bad = 0; gov.wait = 6;
+    var next = tierKey === "high" ? "med" : tierKey === "med" ? "low" : null;
+    if (next) ctx.pref.qa = next;
+    else if (!ctx.pref.qpr) ctx.pref.qpr = 1;
+    else return;
+    ctx.savePref();
+    applyTier(chooseTier(), false);
+    ctx.governed = { at: Math.round(fps), to: tierKey, pr: renderer.getPixelRatio() };
+  }
   M.render = function (dt, now) {
+    governor();
     renderer.info.reset();
     U.time.value = now;
     renderer.toneMappingExposure = ctx.exposure;

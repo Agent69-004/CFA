@@ -77,6 +77,18 @@
   .tc-seg button:hover{background:color-mix(in srgb,var(--ink) 7%,transparent)}
   .tc-seg button[aria-pressed="true"]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
   .tc-note{margin:10px 0 0;font-size:11.5px;color:var(--mute);line-height:1.4}
+  .tc-seg[data-ck="place"] button{padding:4px 9px;font-size:11.5px}
+  /* free fly: the hint bar, and the tower's own overlays step aside */
+  .tw-fly{position:absolute;z-index:5;left:50%;top:calc(76px + env(safe-area-inset-top,0px));transform:translateX(-50%);display:flex;align-items:center;gap:12px;max-width:calc(100% - 24px);padding:6px 6px 6px 16px;border-radius:99px;background:color-mix(in srgb,#0b0c12 70%,transparent);color:#fff;font:11.5px var(--sans);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);animation:rise .35s var(--ease) both}
+  .tw-fly[hidden]{display:none}
+  .tw-fly b{font:500 10.5px var(--mono);letter-spacing:.08em;text-transform:uppercase;color:#9fe3ff;white-space:nowrap}
+  .tw-fly span{opacity:.85;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .tw-fly button{display:inline-flex;align-items:center;gap:6px;padding:5px 12px;border-radius:99px;border:1px solid rgba(255,255,255,.3);color:#fff;background:rgba(255,255,255,.08);font-size:12px}
+  .tw-fly button:hover{background:rgba(255,255,255,.18)}
+  .tw-fly kbd{font:10px var(--mono);opacity:.7}
+  #tower.is-flying .tw-hint,#tower.is-flying .tw-pill{opacity:0}
+  #tower.is-flying canvas{cursor:crosshair}
+  #tower.is-flat .tw-fly{display:none}
   /* simple 2D fallback */
   .tw-flat{position:absolute;inset:0;z-index:2;overflow:auto;padding:calc(84px + env(safe-area-inset-top,0px)) var(--gxr) calc(90px + env(safe-area-inset-bottom,0px)) calc(var(--gx) + 300px);background:linear-gradient(#cdd8f0,#f6d6cf 70%,#ffe2c4)}
   .tw-flat[hidden]{display:none}
@@ -106,5 +118,7 @@
     .tw-hint{bottom:calc(var(--tabb) + 64px);font-size:10px}
     .tw-flat{padding:calc(72px + env(safe-area-inset-top,0px)) var(--gxr) calc(var(--tabb) + 70px) var(--gx)}
     .tw-city{left:8px;right:8px;width:auto;bottom:calc(var(--tabb) + 62px)}
+    .tw-fly{top:calc(70px + env(safe-area-inset-top,0px));font-size:11px;gap:8px}
+    .tw-city{max-height:calc(100% - var(--tabb) - 140px);overflow:auto}
   }
-  @media (prefers-reduced-motion:reduce){.tw-list,.tw-pill,.tw-card,.tw-city{transition:none;animation:none}}
+  @media (prefers-reduced-motion:reduce){.tw-list,.tw-pill,.tw-card,.tw-city,.tw-fly{transition:none;animation:none}}

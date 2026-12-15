@@ -362,6 +362,11 @@
       plan.trees.push([x, z, 0.85, 0, true]);
       var bx = Math.cos(a + PI / 8) * 13.5, bz = 72 + Math.sin(a + PI / 8) * 13.5, br = -(a + PI / 8) + PI / 2;
       add("plain", B(2.4, 0.1, 0.6, bx, G + 0.47, bz, "#8a6a4a", br), B(0.12, 0.45, 0.5, bx - Math.cos(br) * 1.0, G + 0.24, bz + Math.sin(br) * 1.0, "#2f3338", br), B(0.12, 0.45, 0.5, bx + Math.cos(br) * 1.0, G + 0.24, bz - Math.sin(br) * 1.0, "#2f3338", br));
+      // a backrest on the side away from the fountain, so people sit facing the water
+      var ox = Math.cos(a + PI / 8) * 0.27, oz = Math.sin(a + PI / 8) * 0.27;
+      add("plain", B(2.4, 0.36, 0.06, bx + ox, G + 0.8, bz + oz, "#8a6a4a", br),
+        B(0.08, 0.42, 0.06, bx + ox - Math.cos(br) * 1.0, G + 0.72, bz + oz + Math.sin(br) * 1.0, "#2f3338", br),
+        B(0.08, 0.42, 0.06, bx + ox + Math.cos(br) * 1.0, G + 0.72, bz + oz - Math.sin(br) * 1.0, "#2f3338", br));
     }
     // dark granite bands across the paving, centred on the fountain
     var A = new CK.Acc();
