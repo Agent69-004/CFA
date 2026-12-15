@@ -280,6 +280,8 @@
     var late = hour >= 23 || hour < 6 ? smooth(23, 26, hour < 12 ? hour + 24 : hour) * (1 - smooth(5, 6.5, hour < 12 ? hour : 0)) : 0;
     U.lightsOn.value = Math.max(0.08, S.lights - late * 0.18);
     U.lamps.value = Math.max(S.lamps, rk * 0.6);
+    // daylight reaching into rooms behind the glass
+    U.day.value = smooth(-0.06, 0.3, e) * (1 - rk * 0.3);
     // bloom and grading
     ctx.bloom.k = 0.2 + nightK * 0.3 + rk * 0.08;
     ctx.bloom.thr = 1.75 - nightK * 0.6;

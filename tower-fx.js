@@ -46,7 +46,7 @@
   /* ---------------- shared uniforms ---------------- */
   function makeUniforms() {
     return {
-      time: { value: 0 }, wet: { value: 0 }, rain: { value: 0 }, lightsOn: { value: 0.15 }, lamps: { value: 0 },
+      time: { value: 0 }, wet: { value: 0 }, rain: { value: 0 }, lightsOn: { value: 0.15 }, lamps: { value: 0 }, day: { value: 1 },
       mirror: { value: null }, mirrorMat: { value: new T.Matrix4() }, mirrorOn: { value: 0 },
       gAO: { value: null }, gAOBox: { value: new T.Vector4(0, 0, 1, 1) }, gAOOn: { value: 0 },
     };

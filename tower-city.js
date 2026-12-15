@@ -8,7 +8,7 @@
   "use strict";
   var T = window.THREE;
   if (!T) return;
-  var M = { name: "city", order: 20, replaces: ["ground", "skyline"] };
+  var M = { name: "city", order: 20, replaces: ["ground"] };
   (window.FNTowerExt = window.FNTowerExt || []).push(M);
 
   var ctx, scene, U, K, Q = 1;
@@ -25,7 +25,8 @@
   for (var sx = -950; sx <= 950; sx += 100) ST.push({ x: sx, w: 12 });
   var NORTH = -875, SOUTH = 650;
   var PARKS = [[0, -125], [200, -125], [-300, -225], [300, 80], [-100, 300], [400, -325]];
-  var plan = { AV: AV, ST: ST, RIVER: RIVER, SW: SW, TOP: TOP, blocks: [], lots: [], lamps: [], trees: [] };
+  var BRIDGES = [50]; // streets that cross the river (the bridge itself is built by the landmarks module)
+  var plan = { AV: AV, ST: ST, RIVER: RIVER, SW: SW, TOP: TOP, X_MAX: X_MAX, bridges: BRIDGES, blocks: [], lots: [], foot: [], lamps: [], trees: [] };
 
   function crown(f) { return 0.075 * (1 - Math.pow(Math.min(1, Math.abs(f) * 2), 2)); }
   function within(b, x, z, m) { return x > b.x0 - (m || 0) && x < b.x1 + (m || 0) && z > b.z0 - (m || 0) && z < b.z1 + (m || 0); }
@@ -636,9 +637,13 @@
     [-36, -26, 26, 36].forEach(function (tx) { p.push(K.B(3.4, 0.6, 3.4, tx, TOP + 0.32, 14.5, "#8d8579")); plan.trees.push([tx, 14.5, 1.15, 0, true]); });
     for (var bx = -13; bx <= 13; bx += 2.6) p.push(K.C(0.16, 0.18, 0.9, bx, TOP + 0.47, 19.6, "#3a3f46", 10));
     [-20, 20].forEach(function (b2) { p.push(K.B(3, 0.12, 0.7, b2, TOP + 0.5, 18.4, "#8a6a4a"), K.B(0.2, 0.45, 0.6, b2 - 1.3, TOP + 0.25, 18.4, "#3a3f46"), K.B(0.2, 0.45, 0.6, b2 + 1.3, TOP + 0.25, 18.4, "#3a3f46")); });
-    // riverside railing
-    for (var x = -600; x <= 600; x += 2.5) p.push(K.B(0.07, 1.05, 0.07, x, TOP + 0.25 + 0.52, RIVER.n - 0.5, "#2f353c"));
-    for (var x2 = -600; x2 < 600; x2 += 30) p.push(K.B(30, 0.06, 0.06, x2 + 15, TOP + 0.25 + 1.05, RIVER.n - 0.5, "#2f353c"), K.B(30, 0.04, 0.04, x2 + 15, TOP + 0.25 + 0.55, RIVER.n - 0.5, "#2f353c"));
+    // riverside railing, open where a bridge leaves the bank
+    function gap(x) { return BRIDGES.some(function (b) { return Math.abs(x - b) < 10.5; }); }
+    for (var x = -600; x <= 600; x += 2.5) if (!gap(x)) p.push(K.B(0.07, 1.05, 0.07, x, TOP + 0.25 + 0.52, RIVER.n - 0.5, "#2f353c"));
+    for (var x2 = -600; x2 < 600; x2 += 2.5) {
+      if (gap(x2) || gap(x2 + 2.5)) continue;
+      p.push(K.B(2.5, 0.06, 0.06, x2 + 1.25, TOP + 0.25 + 1.05, RIVER.n - 0.5, "#2f353c"), K.B(2.5, 0.04, 0.04, x2 + 1.25, TOP + 0.25 + 0.55, RIVER.n - 0.5, "#2f353c"));
+    }
     // people, standing about until step three gives them somewhere to go
     for (var pi = 0; pi < (ctx.phone ? 18 : 34); pi++) {
       var px = (rr() - 0.5) * 120, pz = rr() < 0.55 ? 21 + rr() * 3.5 : rr() < 0.5 ? 42 + rr() * 3.4 : 12 + rr() * 7;
@@ -649,99 +654,6 @@
     scene.add(K.mesh(p, ctx.MAT.vc, true, true));
   }
 
-  /* ---------------- building massing (block-aligned) ---------------- */
-  function facadeTex(kind) {
-    var S = 256, H = 512, cols = 8, rows = 32, lit = [];
-    var map = canvasTex(S, H, function (g) {
-      var bg = kind === "glass" ? "#41566b" : kind === "dark" ? "#2b3038" : "#c9b89f";
-      g.fillStyle = bg; g.fillRect(0, 0, S, H);
-      var cw = S / cols, ch = H / rows;
-      for (var r = 0; r < rows; r++) for (var c = 0; c < cols; c++) {
-        var x = c * cw, y = r * ch, warmW = rr() < 0.12;
-        if (kind === "glass") {
-          var gr = g.createLinearGradient(x, y, x + cw, y + ch);
-          gr.addColorStop(0, warmW ? "#8a9aa8" : "#6d8aa4"); gr.addColorStop(1, "#24364a");
-          g.fillStyle = gr; g.fillRect(x + 1, y + 1, cw - 2, ch - 2);
-        } else {
-          g.fillStyle = kind === "dark" ? "#1a2030" : "#46536a";
-          g.fillRect(x + cw * 0.22, y + ch * 0.18, cw * 0.56, ch * 0.62);
-        }
-      }
-      if (kind !== "glass") { g.fillStyle = "rgba(0,0,0,.12)"; for (var b = 0; b < rows; b += 4) g.fillRect(0, b * ch, S, 2); }
-    });
-    // red: brightness, green: switch-on order
-    var emi = canvasTex(S, H, function (g) {
-      g.fillStyle = "#000"; g.fillRect(0, 0, S, H);
-      var cw = S / cols, ch = H / rows;
-      for (var r = 0; r < rows; r++) for (var c = 0; c < cols; c++) {
-        g.fillStyle = "rgb(" + Math.round(120 + rr() * 135) + "," + Math.round(rr() * 255) + "," + (rr() < 0.3 ? 255 : 0) + ")";
-        if (kind === "glass") g.fillRect(c * cw + 1, r * ch + 1, cw - 2, ch - 2);
-        else g.fillRect(c * cw + cw * 0.22, r * ch + ch * 0.18, cw * 0.56, ch * 0.62);
-      }
-    }, false);
-    return { map: map, emi: emi };
-  }
-  function lotsOf(b) {
-    var x0 = b.x0 + SW + 0.5, x1 = b.x1 - SW - 0.5, z0 = b.z0 + SW + 0.5, z1 = b.z1 - SW - 0.5, out = [];
-    var nx = x1 - x0 > 56 ? 2 : 1, nz = z1 - z0 > 56 ? 2 : 1, gap = 2;
-    for (var i = 0; i < nx; i++) for (var j = 0; j < nz; j++) {
-      var a0 = x0 + (x1 - x0) * i / nx + (i ? gap / 2 : 0), a1 = x0 + (x1 - x0) * (i + 1) / nx - (i < nx - 1 ? gap / 2 : 0);
-      var c0 = z0 + (z1 - z0) * j / nz + (j ? gap / 2 : 0), c1 = z0 + (z1 - z0) * (j + 1) / nz - (j < nz - 1 ? gap / 2 : 0);
-      out.push({ x0: a0, x1: a1, z0: c0, z1: c1, cx: (a0 + a1) / 2, cz: (c0 + c1) / 2, w: a1 - a0, d: c1 - c0, block: b });
-    }
-    return out;
-  }
-  function lotHeight(l) {
-    var d = Math.hypot(l.cx, l.cz), r = rr();
-    if (l.block.farBank) return Math.abs(l.cx) < 260 ? 16 + r * 34 : 22 + Math.pow(r, 2) * 90;
-    if (l.cz > 30) return 22 + r * 26; // in front of the tower: keep the view open
-    if (d < 320) return Math.min(112, 38 + Math.pow(r, 1.4) * 80);
-    if (d < 700) return 30 + Math.pow(r, 2.2) * 150;
-    return 24 + Math.pow(r, 2.4) * 130;
-  }
-  function buildMassing() {
-    var kinds = ["glass", "stone", "dark"], tex = {}, buckets = {};
-    kinds.forEach(function (k) { tex[k] = facadeTex(k); });
-    plan.blocks.forEach(function (b) {
-      if (b.kind !== "lot") return;
-      lotsOf(b).forEach(function (l) {
-        var d = Math.hypot(l.cx, l.cz);
-        if (Q < 0.6 && d > 900) return;
-        l.h = lotHeight(l); l.kind = kinds[Math.floor(rr() * 3)];
-        plan.lots.push(l);
-        var tall = l.h > 100 ? 2 : 1, key = l.kind + tall;
-        (buckets[key] = buckets[key] || { kind: l.kind, tall: tall, list: [] }).list.push(l);
-      });
-    });
-    var geo = new T.BoxGeometry(1, 1, 1); geo.translate(0, 0.5, 0);
-    var tints = { glass: ["#ffffff", "#e4f0ff", "#d6e6f5", "#f2f6ff"], stone: ["#ffffff", "#f3e6d8", "#e8dccb", "#fff2e2"], dark: ["#ffffff", "#e6e9f0", "#d9dce6"] };
-    var caps = [], col = new T.Color();
-    ctx.reflective = ctx.reflective || [];
-    Object.keys(buckets).forEach(function (key) {
-      var b = buckets[key], t = tex[b.kind];
-      var map = t.map.clone(), emi = t.emi.clone();
-      map.needsUpdate = emi.needsUpdate = true;
-      map.repeat.set(1, b.tall); emi.repeat.set(1, b.tall);
-      var m = new T.MeshStandardMaterial({
-        map: map, emissiveMap: emi, emissive: new T.Color("#ffffff"), emissiveIntensity: 1,
-        roughness: b.kind === "glass" ? 0.16 : 0.85, metalness: b.kind === "glass" ? 0.6 : 0.05, envMapIntensity: 1,
-      });
-      ctx.patchWindows(m);
-      ctx.glow.push({ m: m, day: 0.3, night: 1.05 });
-      if (b.kind === "glass") ctx.reflective.push(m);
-      var im = new T.InstancedMesh(geo, m, b.list.length);
-      b.list.forEach(function (o, i) {
-        im.setMatrixAt(i, K.mat(o.cx, TOP, o.cz, 0, 0, 0, o.w, o.h, o.d));
-        col.set(K.pick(tints[b.kind])); im.setColorAt(i, col);
-        if (rr() < 0.45) caps.push(K.B(o.w * 0.6, o.h * 0.06, o.d * 0.6, o.cx, TOP + o.h + o.h * 0.03, o.cz, b.kind === "stone" ? "#b9a58a" : "#3b4350"));
-        if (rr() < 0.12) caps.push(K.C(0.25, 0.6, o.h * 0.22, o.cx, TOP + o.h * 1.17, o.cz, "#59616b", 6));
-      });
-      im.castShadow = true; im.receiveShadow = true;
-      scene.add(im);
-    });
-    if (caps.length) scene.add(K.mesh(caps, ctx.MAT.vc, true, true));
-  }
-
   /* ---------------- ground occlusion map ---------------- */
   var AO_BOX = { x: -340, z: -280, w: 680, h: 680 };
   function buildAO() {
@@ -749,13 +661,15 @@
     function px(x) { return (x - AO_BOX.x) * k; } function pz(z) { return (z - AO_BOX.z) * k; }
     var t = canvasTex(n, n, function (g) {
       g.fillStyle = "#fff"; g.fillRect(0, 0, n, n);
-      // buildings: a soft dark skirt around each footprint
+      // buildings and landmarks: a soft dark skirt around each footprint
       g.shadowColor = "rgba(0,0,0,0.85)";
       g.fillStyle = "rgba(0,0,0,0.55)";
-      plan.lots.forEach(function (l) {
+      plan.foot.forEach(function (l) {
         if (l.x1 < AO_BOX.x || l.x0 > AO_BOX.x + AO_BOX.w || l.z1 < AO_BOX.z || l.z0 > AO_BOX.z + AO_BOX.h) return;
-        g.shadowBlur = 5 * k * 1.2; g.fillRect(px(l.x0), pz(l.z0), l.w * k, l.d * k);
+        g.shadowBlur = (l.soft || 5) * k * 1.2; g.fillStyle = "rgba(0,0,0," + (l.k || 0.55) + ")";
+        g.fillRect(px(l.x0), pz(l.z0), (l.x1 - l.x0) * k, (l.z1 - l.z0) * k);
       });
+      g.fillStyle = "rgba(0,0,0,0.55)";
       // the tower and its lobby
       g.shadowBlur = 6 * k; g.fillStyle = "rgba(0,0,0,0.5)"; g.fillRect(px(-15.8), pz(-10), 31.6 * k, 20 * k);
       // gutters along every curb
@@ -781,7 +695,8 @@
     plan.blocks.forEach(function (b) {
       if (b.cx < -maxX - 60 || b.cx > maxX + 60 || b.cz < minZ || b.cz > maxZf) return;
       if (b.kind === "prom") {
-        if (b.z1 === RIVER.n) for (var x = -maxX; x <= maxX; x += 10) plan.trees.push([x + (rr() - 0.5) * 2, b.z0 + 8.3, 1 + rr() * 0.3, 0]);
+        // riverside trees by the railing; the lawn strip carries the elevated railway
+        if (b.z1 === RIVER.n) for (var x = -maxX; x <= maxX; x += 10) plan.trees.push([x + (rr() - 0.5) * 2, b.z1 - 4, 1 + rr() * 0.3, 0]);
         for (var x2 = -maxX; x2 <= maxX; x2 += 32) plan.lamps.push([x2, b.z1 === RIVER.n ? b.z0 + 1.2 : b.z1 - 1.2, b.z1 === RIVER.n ? Math.PI : 0]);
         return;
       }
@@ -874,15 +789,24 @@
     makeTextures();
     makeMaterials();
     tintPaint();
+    // shared with the landmark and building modules
+    ctx.cityKit = { Acc: Acc, TX: TX, MT: MT, canvasTex: canvasTex, fbm: fbm, normalTex: normalTex, pixels: pixels, rr: rr, crown: crown, grassPatch: grassPatch };
     buildGround();
     buildWater();
-    buildMassing();
     collectTreesAndLamps();
     furniture();
+    plan.ms = Math.round(performance.now() - t0);
+  };
+  // after the landmarks and buildings have claimed their ground: trees, lamps and the occlusion map
+  M.built = function () {
+    var t0 = performance.now();
+    var clear = function (x, z) { return !plan.foot.some(function (f) { return x > f.x0 - 1.5 && x < f.x1 + 1.5 && z > f.z0 - 1.5 && z < f.z1 + 1.5; }); };
+    plan.trees = plan.trees.filter(function (t) { return t[4] || clear(t[0], t[1]); });
+    plan.lamps = plan.lamps.filter(function (l) { return clear(l[0], l[1]); });
     placeTrees(plan.trees);
     buildLamps(plan.lamps);
     buildAO();
-    plan.ms = Math.round(performance.now() - t0);
+    plan.ms += Math.round(performance.now() - t0);
   };
   var fr = new T.Frustum(), pm4 = new T.Matrix4();
   M.update = function () {
