@@ -485,6 +485,56 @@
     });
   }
 
+  /* ---------------- extension modules ----------------
+     tower-fx.js, tower-sky.js, tower-city.js and tower-life.js load before this file and push
+     { name, order, replaces: [...], setup(ctx), built(ctx), update(dt, now), render(), resize(w, h),
+       progress(info), camera(dt, now), input(e) } objects into window.FNTowerExt.
+     A module that throws during setup is switched off, and the parts it meant to replace are built
+     here instead, so the tower always stands on its own. */
+  var EXT = (window.FNTowerExt || []).slice().sort(function (a, b) { return (a.order || 0) - (b.order || 0); });
+  var ctx = null, API = {}; // API is published as FNTower.city for the settings panel and tests
+  function hook(name) {
+    var args = [].slice.call(arguments, 1), out;
+    for (var k = 0; k < EXT.length; k++) {
+      var m = EXT[k];
+      if (m.dead || typeof m[name] !== "function") continue;
+      try {
+        var r = m[name].apply(m, args);
+        if (r !== undefined && out === undefined) out = r;
+      } catch (e) {
+        console.error("[tower " + (m.name || k) + "." + name + "]", e);
+        m.dead = true;
+      }
+    }
+    return out;
+  }
+  function replaced(part) { return EXT.some(function (m) { return !m.dead && m.replaces && m.replaces.indexOf(part) > -1; }); }
+  function makeCtx() {
+    return {
+      T: T, renderer: renderer, scene: scene, camera: camera, host: host, canvas: cv, phone: phone, reduced: reduced,
+      pref: pref, savePref: savePref, MAT: MAT, sky: sky, sun: sun, hemi: hemi, roomLight: roomLight,
+      F3: F3, FLOORS: FLOORS, NF: NF, FH: FH, LOB: LOB, TOPY: TOPY, D: D, HD: HD, Wd: Wd, base: base, EX: EX, EZ: EZ,
+      kit: { rnd: rnd, pick: pick, lin: lin, mat: mat, P: P, B: B, C: C, Sp: Sp, Ic: Ic, xf: xf, merge: merge, mesh: mesh,
+        ctex: ctex, person: person, signTex: signTex, windowsTex: windowsTex, tickerTex: tickerTex, drawLogo: drawLogo,
+        SERIF: SERIF, SANS: SANS, MONO: MONO },
+      // materials that glow brighter after dusk: { m, day, night } (emissiveIntensity, or colour scale for basic)
+      glow: [],
+      progress: function () {
+        return { overall: overall, allDone: allDone, frontier: frontier, ninja: ninjaFloor(),
+          floors: FLOORS.map(function (f, i) { return { n: f.n, c: f.c, p: f.p, d: f.d, t: f.t, mastered: mastered(i), locked: locked(i) }; }) };
+      },
+      // hide every room (keeping the lit ceilings) for cheap reflection passes; returns a restore function
+      hideRooms: function () {
+        var v = [];
+        F3.forEach(function (F) { if (F.room) { v.push([F, F.room.g.visible, F.lights.visible]); F.room.g.visible = false; F.lights.visible = true; } });
+        return function () { v.forEach(function (a) { a[0].room.g.visible = a[1]; a[0].lights.visible = a[2]; }); };
+      },
+      rig: rig, goal: goal, focus: focus, overview: overview, interact: interact, kick: kick,
+      shadows: function () { renderer.shadowMap.needsUpdate = true; },
+      hook: hook, api: API,
+    };
+  }
+
   /* ---------------- scene setup ---------------- */
   var SKY = T ? { top: new T.Color("#35569f"), mid: new T.Color("#e9a3a2"), hor: new T.Color("#ffc58e"), sun: new T.Color("#ffe1b0") } : null;
   var sunDir = T ? new T.Vector3(-0.52, 0.21, 0.83).normalize() : null;
@@ -515,7 +565,7 @@
   }
 
   var built = false, failed = false, active = false, raf = 0;
-  var sky, sun, roomLight, cars = [], tickers = [], pops = [], F3 = [], pickBoxes = [];
+  var sky, sun, hemi, roomLight, cars = [], tickers = [], pops = [], F3 = [], pickBoxes = [];
   var elev = { y: 0, goal: 0, cabin: null, ninja: null, lamps: null, wave: 0, moving: false };
   var crown = { k: 0, left: null, right: null, spire: null, garden: null, fw: null, beacon: null };
   var cv = q("#twc");
@@ -545,6 +595,26 @@
     sky = new T.Mesh(new T.SphereGeometry(2000, 32, 16), skyMat(false));
     sky.renderOrder = -10; sky.frustumCulled = false;
     scene.add(sky);
+    hemi = new T.HemisphereLight(0xc4d2ff, 0x8a6a58, 0.62);
+    scene.add(hemi);
+    sun = new T.DirectionalLight(0xffd2a0, 2.35);
+    roomLight = new T.PointLight(0xffe2bd, 0, 30, 1.6);
+    ctx = makeCtx();
+    // modules set up the renderer (quality, post effects), the sky, the lighting and the ground
+    hook("setup", ctx);
+    if (!replaced("env")) buildEnv();
+    buildLights();
+    if (!replaced("ground")) buildGround();
+    if (!replaced("skyline")) buildSkyline();
+    buildLobby();
+    buildTower();
+    buildElevator();
+    buildCrown();
+    if (!replaced("traffic")) buildTraffic();
+    hook("built", ctx);
+    renderer.shadowMap.needsUpdate = true;
+  }
+  function buildEnv() {
     var pm = new T.PMREMGenerator(renderer);
     var es = new T.Scene();
     es.add(new T.Mesh(new T.SphereGeometry(50, 32, 16), skyMat(true)));
@@ -559,31 +629,20 @@
     eg.rotation.x = -Math.PI / 2; eg.position.y = -1.5; es.add(eg);
     scene.environment = pm.fromScene(es, 0.02).texture;
     pm.dispose();
-
-    scene.add(new T.HemisphereLight(0xc4d2ff, 0x8a6a58, 0.62));
-    sun = new T.DirectionalLight(0xffd2a0, 2.35);
+  }
+  function buildLights() {
     sun.position.copy(sunDir).multiplyScalar(320).add(new T.Vector3(0, 45, 0));
     sun.target.position.set(0, 45, 0);
     scene.add(sun, sun.target);
     sun.castShadow = true;
-    var sm = phone ? 1024 : 2048;
+    var sm = ctx.shadowSize || (phone ? 1024 : 2048);
     sun.shadow.mapSize.set(sm, sm);
     var sc = sun.shadow.camera;
     sc.left = -100; sc.right = 100; sc.top = 135; sc.bottom = -75; sc.near = 60; sc.far = 700;
     sun.shadow.bias = -0.0004; sun.shadow.normalBias = 0.05;
     // one warm light for the room being looked at, so the light count never changes
-    roomLight = new T.PointLight(0xffe2bd, 0, 30, 1.6);
     roomLight.position.set(0, -50, 2.5);
     scene.add(roomLight);
-
-    buildGround();
-    buildSkyline();
-    buildLobby();
-    buildTower();
-    buildElevator();
-    buildCrown();
-    buildTraffic();
-    renderer.shadowMap.needsUpdate = true;
   }
 
   /* ---------------- street, plaza, trees ---------------- */
@@ -835,6 +894,8 @@
     sgn.position.set(0, 5.4, LD / 2 + 5.42); scene.add(sgn);
     var wall = new T.Mesh(new T.PlaneGeometry(11.6, 5.6), new T.MeshBasicMaterial({ map: signTex(1024, 494, true) }));
     wall.position.set(0, 4.6, -LD / 2 + 0.77); scene.add(wall);
+    // brighter after dusk, so the signs bloom at night
+    ctx.glow.push({ m: sgn.material, day: 1, night: 2 }, { m: wall.material, day: 1, night: 1.3 }, { m: MAT.vcE, day: 1, night: 1.6 });
     pickBoxes.push({ i: -1, box: new T.Box3(new T.Vector3(-hw, 0, -LD / 2), new T.Vector3(hw, LOB, LD / 2 + 5)) });
   }
 
@@ -903,6 +964,7 @@
     // crown parapet sign
     var ps = new T.Mesh(new T.PlaneGeometry(19, 2.4), new T.MeshBasicMaterial({ map: signTex(2048, 260) }));
     ps.position.set(0, TOPY + 1.3, HD + 0.32); scene.add(ps);
+    ctx.glow.push({ m: ps.material, day: 1, night: 2.4 });
     scene.add(mesh([B(20.4, 2.8, 0.5, 0, TOPY + 1.3, HD + 0.05, "#2f3640")], MAT.vcM, true, true));
   }
 
@@ -1059,7 +1121,7 @@
   }
   function buildTraffic() {
     var types = [["cab", "#f7c21b", 12], ["sedan", "#1a1c21", 3], ["sedan", "#e9e9ea", 3], ["suv", "#243a5e", 2], ["bus", "", 1]];
-    var lanes = [[27, 1, 11], [31, 1, 9], [35, -1, 9.5], [39, -1, 12]];
+    var lanes = [[27, -1, 11], [31, -1, 9], [35, 1, 9.5], [39, 1, 12]]; // right-hand traffic
     types.forEach(function (t) {
       var n = phone ? Math.ceil(t[2] * 0.7) : t[2];
       var im = new T.InstancedMesh(merge(carParts(t[0], t[1])), MAT.vcG, n);
@@ -1085,7 +1147,7 @@
     cars.forEach(function (c) {
       c.x += c.dir * c.v * dt;
       if (c.x > 290) c.x -= 580; if (c.x < -290) c.x += 580;
-      _p.set(c.x, 0.02, c.z);
+      _p.set(c.x, 0.06, c.z);
       _m.compose(_p, c.dir > 0 ? _q.identity() : _qy, _s);
       c.im.setMatrixAt(c.i, _m);
       touched.add(c.im);
@@ -3507,6 +3569,7 @@
       elev.lamps.instanceColor.needsUpdate = true;
       renderer.shadowMap.needsUpdate = true;
       needs = 3;
+      hook("progress", ctx.progress());
     }
     markList();
     if (sel != null && !q("#twCard").hidden && typeof sel === "number") showCard(sel);
@@ -3519,6 +3582,7 @@
     var w = host.clientWidth, h = host.clientHeight;
     if (!w || !h) return;
     renderer.setSize(w, h, false);
+    hook("resize", w, h);
     measureObs();
     applyOffset(true);
     needs = 3;
@@ -3548,10 +3612,13 @@
       var d = goal[key] - rig[key];
       if (Math.abs(d) > 1e-4) { rig[key] += d * k; moving = true; } else rig[key] = goal[key];
     });
-    var sp = Math.sin(rig.ph);
-    camera.position.set(rig.x + rig.r * sp * Math.sin(rig.th), rig.y + rig.r * Math.cos(rig.ph), rig.z + rig.r * sp * Math.cos(rig.th));
-    if (camera.position.y < 1.7) camera.position.y = 1.7;
-    camera.lookAt(rig.x, rig.y, rig.z);
+    // a module may drive the camera itself (free-fly, fly-over); otherwise orbit the rig
+    if (!hook("camera", dt, now)) {
+      var sp = Math.sin(rig.ph);
+      camera.position.set(rig.x + rig.r * sp * Math.sin(rig.th), rig.y + rig.r * Math.cos(rig.ph), rig.z + rig.r * sp * Math.cos(rig.th));
+      if (camera.position.y < 1.7) camera.position.y = 1.7;
+      camera.lookAt(rig.x, rig.y, rig.z);
+    } else moving = true;
     sky.position.copy(camera.position);
     applyOffset(false);
     moveCars(dt);
@@ -3589,6 +3656,7 @@
       var R = F.room;
       if (R && R.g.visible && R.anim.length && F.dist < (phone ? 60 : 90)) R.anim.forEach(function (a) { a(dt, now); });
     });
+    if (hook("update", dt, now)) moving = true;
     return moving;
   }
   function loop(t) {
@@ -3602,7 +3670,7 @@
     var dt = Math.min(0.25, lastT ? now - lastT : 0.016);
     lastT = now;
     if (update(dt, now)) needs = 2;
-    renderer.render(scene, camera);
+    if (!hook("render", dt, now)) renderer.render(scene, camera);
     if (needs > 0) needs--;
   }
   function kick() { if (!raf && active && built && !flat) { lastT = 0; raf = requestAnimationFrame(loop); } }
@@ -3670,5 +3738,5 @@
   markList();
   if (pref.flat) setFlat(true);
   onView();
-  window.FNTower = { state: function () { return { rig: rig, goal: goal, w: host.clientWidth, h: host.clientHeight, fov: camera && camera.fov, aspect: camera && camera.aspect, fit: fitR(20, false) }; }, focus: focus, overview: overview, refresh: refresh, setFlat: setFlat, floors: FLOORS, stats: function () { var tri = 0; F3.forEach(function (F) { if (F.room) F.room.g.traverse(function (o) { if (o.geometry) tri += (o.geometry.index ? o.geometry.index.count : o.geometry.attributes.position.count) / 3; }); }); return { info: renderer && { calls: renderer.info.render.calls, tris: renderer.info.render.triangles, geo: renderer.info.memory.geometries, tex: renderer.info.memory.textures, prog: renderer.info.programs.length }, rooms: F3.filter(function (F) { return F.room; }).map(function (F) { return F.f.i + ":" + Math.round(F.buildMs || 0) + "ms"; }), roomTris: Math.round(tri) }; }, view: function (o, snap) { Object.assign(goal, o); if (snap) Object.assign(rig, goal); } };
+  window.FNTower = { state: function () { return { rig: rig, goal: goal, w: host.clientWidth, h: host.clientHeight, fov: camera && camera.fov, aspect: camera && camera.aspect, fit: fitR(20, false) }; }, focus: focus, overview: overview, refresh: refresh, setFlat: setFlat, floors: FLOORS, stats: function () { var tri = 0; F3.forEach(function (F) { if (F.room) F.room.g.traverse(function (o) { if (o.geometry) tri += (o.geometry.index ? o.geometry.index.count : o.geometry.attributes.position.count) / 3; }); }); return { info: renderer && { calls: renderer.info.render.calls, tris: renderer.info.render.triangles, geo: renderer.info.memory.geometries, tex: renderer.info.memory.textures, prog: renderer.info.programs.length }, rooms: F3.filter(function (F) { return F.room; }).map(function (F) { return F.f.i + ":" + Math.round(F.buildMs || 0) + "ms"; }), roomTris: Math.round(tri) }; }, view: function (o, snap) { Object.assign(goal, o); if (snap) Object.assign(rig, goal); }, city: API };
 })();
