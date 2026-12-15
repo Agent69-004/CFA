@@ -644,14 +644,16 @@
       if (gap(x2) || gap(x2 + 2.5)) continue;
       p.push(K.B(2.5, 0.06, 0.06, x2 + 1.25, TOP + 0.25 + 1.05, RIVER.n - 0.5, "#2f353c"), K.B(2.5, 0.04, 0.04, x2 + 1.25, TOP + 0.25 + 0.55, RIVER.n - 0.5, "#2f353c"));
     }
-    // people, standing about until step three gives them somewhere to go
+    scene.add(K.mesh(p, ctx.MAT.vc, true, true));
+    // people standing about; the life module hides them when it brings its own walkers
+    var sp = [];
     for (var pi = 0; pi < (ctx.phone ? 18 : 34); pi++) {
       var px = (rr() - 0.5) * 120, pz = rr() < 0.55 ? 21 + rr() * 3.5 : rr() < 0.5 ? 42 + rr() * 3.4 : 12 + rr() * 7;
       if (Math.abs(px) < 3 && pz < 20) continue;
       if (Math.abs(Math.abs(px) - 50) < 7) continue;
-      p = p.concat(K.person({ x: px, y: TOP + (pz < 20 ? 0.02 : 0), z: pz, ry: rr() < 0.5 ? Math.PI / 2 : -Math.PI / 2, arms: "down" }));
+      sp = sp.concat(K.person({ x: px, y: TOP + (pz < 20 ? 0.02 : 0), z: pz, ry: rr() < 0.5 ? Math.PI / 2 : -Math.PI / 2, arms: "down" }));
     }
-    scene.add(K.mesh(p, ctx.MAT.vc, true, true));
+    if (sp.length) { plan.staticPeople = K.mesh(sp, ctx.MAT.vc, false, true); scene.add(plan.staticPeople); }
   }
 
   /* ---------------- ground occlusion map ---------------- */

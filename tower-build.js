@@ -543,6 +543,7 @@
     });
     lots.forEach(function (l) { bl.push(planBuilding(l)); });
     plan.buildings = bl;
+    plan.pads = pads; // [x, y, z, r] of each rooftop helipad, filled in by buildOne
     bl.forEach(function (b, i) {
       b.id = i;
       var d = Math.hypot(b.lot.cx, b.lot.cz), detail = d < (Q < 0.6 ? 220 : 340) ? 2 : d < (Q < 0.6 ? 420 : 700) ? 1 : 0;
