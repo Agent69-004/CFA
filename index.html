@@ -4171,10 +4171,36 @@
   .bk-open.big{display:block;width:100%;margin:0 0 14px;padding:12px;font-size:14px;background:var(--ink);color:var(--bg)}
   @media (max-width:560px){.bk-bar{flex-wrap:wrap}.bk-br{display:block;flex-basis:100%;height:0}.bk-of{display:none}.bk-bar{justify-content:space-between;gap:3px;padding:6px}.bk-bar button{min-width:32px;padding:0 7px}.bk-n{width:44px}}
 </style>
-<!--FA-WRAP-B--></head>
+<!--FA-WRAP-B--><link rel="stylesheet" href="tower.css?v=e4506cbe68" />
+</head>
 <body><!--/FA-WRAP-B-->
 
 <div class="app" id="app" data-view="map">
+  <div id="tower" aria-label="Finance Ninja tower, one floor per subject">
+    <canvas id="twc" tabindex="0" aria-label="3D tower. Scroll to ride, drag to look around, click a floor to open it. Arrow keys move between floors."></canvas>
+    <div class="tw-flat" id="twFlat" hidden><div class="tf-tower" id="twFlatT"></div></div>
+    <aside class="tw-list" id="twList" aria-label="Floors">
+      <header>
+        <span class="eyebrow">Tower progress</span>
+        <div class="big2"><span id="twAll">0</span><sup>%</sup></div>
+        <p id="twSub"></p>
+      </header>
+      <ol id="twFloors"></ol>
+    </aside>
+    <div class="tw-pill" id="twPill" aria-live="polite"></div>
+    <div class="tw-hint" id="twHint">Scroll to ride · drag to look · click a floor</div>
+    <div class="tw-tip" id="twTip"></div>
+    <div class="tw-card" id="twCard" hidden></div>
+    <div class="tw-ctl">
+      <button class="cbtn" data-act="floors">Floors</button>
+      <button class="cbtn" data-act="over">Overview</button>
+      <button class="cbtn" data-act="ninja">My floor</button>
+      <button class="cbtn" data-act="flat" title="Simple 2D tower">2D</button>
+    </div>
+    <div class="tw-load" id="twLoad" hidden>Raising the tower…</div>
+    <div class="tw-err" id="twErr" hidden>3D isn't available on this device, so the tower is shown in 2D.</div>
+  </div>
+
   <div class="splash" id="splash" aria-hidden="true">
     <svg viewBox="0 0 40 40">
       <path d="M5 26c5-9 9 1 13-5s7-7 13-3" stroke="#FFB020" />
@@ -4234,6 +4260,7 @@
     </div>
     <div class="modes" id="modes" role="group" aria-label="View">
       <span class="ink" id="modeInk"></span>
+      <button data-v="tower" aria-pressed="false">Tower</button>
       <button data-v="map" aria-pressed="true">Map</button>
       <button data-v="path" aria-pressed="false">Path</button>
       <button data-v="currents" aria-pressed="false">Currents</button>
@@ -4349,6 +4376,10 @@
   <canvas id="fx2" aria-hidden="true"></canvas>
   <nav class="tabbar" id="tabbar" aria-label="Views">
     <span class="tabink" id="tabInk"></span>
+    <button data-v="tower" aria-pressed="false">
+      <svg viewBox="0 0 24 24"><path d="M8 21V6l4-3 4 3v15" /><path d="M5 21h14" /><path d="M11 9h2M11 13h2M11 17h2" /></svg>
+      <span>Tower</span>
+    </button>
     <button data-v="map" aria-pressed="true">
       <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5" /><path d="m15.5 8.5-2 5-5 2 2-5z" /></svg>
       <span>Map</span>
@@ -5540,6 +5571,7 @@
           if (!made[tid]) {
             made[tid] = nd.groups.length;
             nd.groups.push([old.short + ": " + g[0], []]);
+            nd.groups[made[tid]].from = oid;
           }
           var key = tid + ":" + made[tid] + ":" + nd.groups[made[tid]][1].length;
           nd.groups[made[tid]][1].push(t);
@@ -7088,7 +7120,7 @@
     function renderView() {
       var v = $("#app").dataset.view,
         host = $("#view");
-      if (v === "map") {
+      if (v === "map" || v === "tower") {
         host.hidden = true;
         CUR.mounted = false;
         return;
@@ -7125,7 +7157,7 @@
       if (o) openNode(o.dataset.open);
     });
 
-    var VIEWS = ["map", "path", "currents", "projects"],
+    var VIEWS = ["map", "path", "currents", "projects", "tower"],
       inkReady = false;
     function placeInk() {
       var b = $("#modes").querySelector('[aria-pressed="true"]'),
@@ -13207,7 +13239,7 @@ var AIX = {"mods":[["Foundations: what AI is and is not","Know the vocabulary an
     updateAll();
     renderSess();
     var startV = (location.hash || "").slice(1);
-    setView(VIEWS.indexOf(startV) > -1 ? startV : "map", true);
+    setView(VIEWS.indexOf(startV) > -1 ? startV : "tower", true);
     (function intro() {
       var f = fitTarget();
       tg.x = f.x;
@@ -13239,9 +13271,21 @@ var AIX = {"mods":[["Foundations: what AI is and is not","Know the vocabulary an
     applyCfg();
     setSync("local");
     initDb();
+    window.FN = {
+      by: function (id) { return BY[id]; },
+      done: function (n) { return done(n); },
+      total: function (n) { return total(n); },
+      tick: function (id, gi, ii) { return !!S.c[ck(id, gi, ii)]; },
+      openNode: function (id) { openNode(id); },
+      openId: function () { return openId; },
+    };
+    var _persistFN = persist;
+    persist = function () { var r = _persistFN.apply(this, arguments); try { document.dispatchEvent(new Event("fn:change")); } catch (e) {} return r; };
     raf = requestAnimationFrame(frame);
   })();
 </script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.149.0/build/three.min.js" integrity="sha384-RRHfJ6w1mTlKUBMYT/hvnRiOzEB/vyRV3DrQOseb6oYfvaZSfdd0byS4bHps0k2R" crossorigin="anonymous"></script>
+<script src="tower.js?v=2f97d55b3a"></script>
 <!--FA-WRAP-C--></body>
 </html>
 <!--/FA-WRAP-C-->
